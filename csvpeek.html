@@ -1,0 +1,1103 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>csvpeek</title>
+
+<style>
+*{margin:0;padding:0;box-sizing:border-box}
+html,body{height:100%;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,sans-serif;font-size:14px;color:#1a1a1a;background:#f8f9fa;overflow:hidden}
+body{display:flex;flex-direction:column}
+
+/* header */
+#header{display:flex;align-items:center;padding:8px 16px;background:#e9ecef;border-bottom:1px solid #dee2e6;gap:12px;flex-shrink:0}
+#header h1{font-size:16px;font-weight:600}
+#file-info{font-size:12px;color:#666}
+#lang-toggle{margin-left:auto;padding:4px 10px;border:1px solid #adb5bd;border-radius:4px;background:#fff;cursor:pointer;font-size:12px;color:#333;user-select:none;transition:background .15s}
+#lang-toggle:hover{background:#e9ecef}
+
+/* main layout */
+#app{display:flex;flex:1;overflow:hidden}
+
+/* dividers */
+.divider{width:5px;cursor:col-resize;background:transparent;flex-shrink:0;position:relative;z-index:2;transition:background .15s}
+.divider:hover,.divider.active{background:#1976d2}
+
+/* left panel */
+#left-panel{flex:none;min-width:240px;display:flex;flex-direction:column;border-right:1px solid #dee2e6;background:#fff}
+#dropzone{display:flex;flex-direction:column;align-items:center;justify-content:center;flex:1;gap:16px;border:2px dashed #adb5bd;border-radius:0;color:#adb5bd;font-size:15px;cursor:pointer;transition:background .2s, border-color .2s;margin:0}
+#dropzone svg{width:64px;height:64px;opacity:.35}
+#dropzone .dz-title{font-size:16px;font-weight:600;color:#495057}
+#dropzone .dz-hint{font-size:13px;color:#adb5bd}
+#dropzone.dragover{background:#e3f2fd;border-color:#1976d2}
+#dropzone.dragover svg{opacity:.6}
+#dropzone.dragover .dz-title,#dropzone.dragover .dz-hint{color:#1976d2}
+#dropzone.has-data{display:none}
+#data-info{display:none;align-items:center;justify-content:space-between;padding:6px 12px;background:#f8f9fa;border-bottom:1px solid #dee2e6;font-size:12px;color:#666;flex-shrink:0}
+#data-info.show{display:flex}
+#data-info .btn-reload{cursor:pointer;color:#1976d2;font-size:12px;text-decoration:underline}
+#table-wrapper{flex:1;overflow:auto;position:relative}
+#table-wrapper table{border-collapse:collapse;width:100%;font-size:12px;font-family:'SF Mono','Menlo','Consolas','Liberation Mono',monospace}
+#table-wrapper thead{position:sticky;top:0;z-index:1}
+#table-wrapper th{padding:4px 8px;background:#f1f3f5;border-bottom:2px solid #dee2e6;text-align:left;white-space:nowrap;font-weight:600;font-size:11px}
+#table-wrapper th:first-child{text-align:center;width:48px;min-width:48px}
+#table-wrapper td{padding:3px 8px;border-bottom:1px solid #f1f3f5;white-space:nowrap}
+#table-wrapper td:first-child{text-align:center;color:#adb5bd;font-size:11px;user-select:none;width:48px;min-width:48px}
+#table-wrapper tr:hover td{background:#f8f9fa}
+#table-wrapper tr:nth-child(even) td:not(:first-child){background:#fafbfc}
+#table-wrapper tr:nth-child(even):hover td:not(:first-child){background:#f1f3f5}
+/* center panel */
+#center-panel{flex:1 1 0;min-width:200px;display:flex;flex-direction:column;position:relative;background:#fff;overflow:hidden}
+#plot-area{flex:1;position:relative;cursor:crosshair}
+#plot-canvas{width:100%;height:100%;display:block}
+#tooltip{display:none;position:absolute;background:rgba(0,0,0,.75);color:#fff;padding:4px 8px;border-radius:4px;font-size:12px;pointer-events:none;white-space:nowrap;z-index:10;font-family:monospace}
+#plot-empty{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;color:#adb5bd;font-size:15px;pointer-events:none}
+
+/* right panel */
+#right-panel{flex:none;width:260px;min-width:200px;border-left:1px solid #dee2e6;padding:12px;overflow-y:auto;background:#fff}
+#right-panel h2{font-size:13px;font-weight:600;margin-bottom:12px;color:#495057}
+.setting-group{margin-bottom:14px}
+.setting-group label{display:block;font-size:12px;font-weight:500;color:#495057;margin-bottom:4px}
+.setting-group select,.setting-group input{width:100%;padding:5px 8px;border:1px solid #ced4da;border-radius:4px;font-size:13px;background:#fff;outline:none;transition:border-color .15s}
+.setting-group select:focus,.setting-group input:focus{border-color:#1976d2}
+.setting-group input[type=color]{height:30px;padding:2px 4px;cursor:pointer}
+.setting-group label.check-row{display:inline-flex;align-items:center;gap:6px;cursor:pointer}
+.setting-group label.check-row input[type=checkbox]{width:auto;margin:0}
+.setting-sub{font-size:11px;color:#868e96;margin-top:2px}
+.range-inputs{display:flex;align-items:center;gap:6px}
+.range-inputs input{flex:1;width:0;min-width:0}
+.range-inputs span{color:#868e96;flex-shrink:0}
+.row-pair{display:flex;gap:10px;margin-bottom:14px}
+.row-pair .setting-group{margin-bottom:0;flex:1}
+.row-pair .setting-sub{display:none}
+</style>
+</head>
+<body>
+
+<div id="header">
+  <h1>csvpeek 🔧</h1>
+  <span id="file-info"></span>
+  <button id="lang-toggle">EN</button>
+</div>
+
+<div id="app">
+  <!-- LEFT: data preview -->
+  <div id="left-panel">
+    <div id="dropzone">
+      <svg viewBox="0 0 48 48" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
+        <path d="M24 4v28M14 22l10 10 10-10"/>
+        <path d="M8 34v6a4 4 0 0 0 4 4h24a4 4 0 0 0 4-4v-6"/>
+      </svg>
+      <div class="dz-title" data-i18n="dz-title">拖放 CSV 文件到此处</div>
+      <div class="dz-hint" data-i18n="dz-hint">或点击选择 · 支持 .csv .tsv .txt</div>
+    </div>
+    <div id="data-info">
+      <span id="data-info-text"></span>
+      <span class="btn-reload" id="btn-reload" data-i18n="btn-reload">重新加载</span>
+    </div>
+    <div id="table-wrapper" style="display:none">
+      <table id="data-table"><thead></thead><tbody></tbody></table>
+    </div>
+  </div>
+
+  <div class="divider" data-side="left"></div>
+
+  <!-- CENTER: plot -->
+  <div id="center-panel">
+    <div id="plot-area">
+      <canvas id="plot-canvas"></canvas>
+      <div id="tooltip"></div>
+      <div id="plot-empty">选择 X/Y 列后显示图表</div>
+    </div>
+  </div>
+
+  <div class="divider" data-side="right"></div>
+
+  <!-- RIGHT: settings -->
+  <div id="right-panel">
+    <h2 data-i18n="settings-title">图表设置</h2>
+
+    <div class="row-pair">
+      <div class="setting-group">
+        <label for="s-skiprows" data-i18n="s-skiprows">跳过前 N 行</label>
+        <input id="s-skiprows" type="number" min="0" value="0">
+      </div>
+      <div class="setting-group">
+        <label for="s-delim" data-i18n="s-delim">分隔符</label>
+        <select id="s-delim">
+          <option value="auto">自动检测</option>
+          <option value=",">逗号 ,</option>
+          <option value="\t">制表符 \t</option>
+          <option value=";">分号 ;</option>
+          <option value="|">管道符 |</option>
+        </select>
+      </div>
+    </div>
+
+    <div class="row-pair">
+      <div class="setting-group">
+        <label for="s-xcol" data-i18n="s-xcol">X 轴列</label>
+        <select id="s-xcol"><option value="">-</option></select>
+      </div>
+      <div class="setting-group">
+        <label for="s-ycol" data-i18n="s-ycol">Y 轴列</label>
+        <select id="s-ycol"><option value="">-</option></select>
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <label for="s-plottype" data-i18n="s-plottype">图表类型</label>
+      <select id="s-plottype">
+        <option value="scatter">散点图</option>
+        <option value="line">折线图</option>
+        <option value="scatter+line">散点+连线</option>
+      </select>
+    </div>
+
+    <div class="setting-group">
+      <label for="s-title" data-i18n="s-title">标题</label>
+      <input id="s-title" type="text" data-i18n-placeholder="title-placeholder" placeholder="图表标题(可选)">
+    </div>
+
+    <div class="setting-group">
+      <label data-i18n="s-xrange">X 轴范围</label>
+      <div class="range-inputs">
+        <input id="s-xmin" type="number" step="any" data-i18n-placeholder="range-placeholder" placeholder="自动">
+        <span>-</span>
+        <input id="s-xmax" type="number" step="any" data-i18n-placeholder="range-placeholder" placeholder="自动">
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <label data-i18n="s-yrange">Y 轴范围</label>
+      <div class="range-inputs">
+        <input id="s-ymin" type="number" step="any" data-i18n-placeholder="range-placeholder" placeholder="自动">
+        <span>-</span>
+        <input id="s-ymax" type="number" step="any" data-i18n-placeholder="range-placeholder" placeholder="自动">
+      </div>
+    </div>
+
+    <div class="setting-group">
+      <label for="s-xlabel" data-i18n="s-xlabel">X 轴标签</label>
+      <input id="s-xlabel" type="text" data-i18n-placeholder="label-placeholder" placeholder="自动取列名">
+    </div>
+
+    <div class="setting-group">
+      <label for="s-ylabel" data-i18n="s-ylabel">Y 轴标签</label>
+      <input id="s-ylabel" type="text" data-i18n-placeholder="label-placeholder" placeholder="自动取列名">
+    </div>
+
+    <div class="setting-group">
+      <label for="s-pointsize" data-i18n="s-pointsize">点大小</label>
+      <input id="s-pointsize" type="range" min="1" max="12" value="4" step="0.5">
+      <div class="setting-sub"><span id="s-pointsize-val">4</span> <span data-i18n="pointsize-suffix">px</span></div>
+    </div>
+
+    <div class="setting-group">
+      <label for="s-color" data-i18n="s-color">颜色</label>
+      <input id="s-color" type="color" value="#1976d2">
+    </div>
+
+    <div class="setting-group">
+      <label class="check-row">
+        <input id="s-grid" type="checkbox" checked>
+        <span data-i18n="s-grid">显示网格线</span>
+      </label>
+    </div>
+  </div>
+</div>
+
+<script>
+(function(){
+'use strict';
+
+/* ─── DOM refs ─── */
+const dropzone      = document.getElementById('dropzone');
+const dataInfo      = document.getElementById('data-info');
+const dataInfoText  = document.getElementById('data-info-text');
+const btnReload     = document.getElementById('btn-reload');
+const tableWrapper  = document.getElementById('table-wrapper');
+const tableEl       = document.getElementById('data-table');
+const thead         = tableEl.querySelector('thead');
+const tbody         = tableEl.querySelector('tbody');
+
+const canvas        = document.getElementById('plot-canvas');
+const tooltip       = document.getElementById('tooltip');
+const plotEmpty     = document.getElementById('plot-empty');
+const plotArea      = document.getElementById('plot-area');
+
+const sXcol       = document.getElementById('s-xcol');
+const sYcol       = document.getElementById('s-ycol');
+const sPlottype   = document.getElementById('s-plottype');
+const sTitle      = document.getElementById('s-title');
+const sXlabel     = document.getElementById('s-xlabel');
+const sYlabel     = document.getElementById('s-ylabel');
+const sPointsize  = document.getElementById('s-pointsize');
+const sPointsizeVal = document.getElementById('s-pointsize-val');
+const sColor      = document.getElementById('s-color');
+const sGrid       = document.getElementById('s-grid');
+const sSkiprows   = document.getElementById('s-skiprows');
+const sDelim      = document.getElementById('s-delim');
+const sXmin       = document.getElementById('s-xmin');
+const sXmax       = document.getElementById('s-xmax');
+const sYmin       = document.getElementById('s-ymin');
+const sYmax       = document.getElementById('s-ymax');
+
+/* ─── i18n ─── */
+let currentLang = 'zh';
+const LANG = {
+  zh: {
+    'lang-btn': 'EN',
+    'dz-title': '拖放 CSV 文件到此处',
+    'dz-hint': '或点击选择 · 支持 .csv .tsv .txt',
+    'btn-reload': '重新加载',
+    'data-info': '{name} · {rows} 行 × {cols} 列',
+    'data-info-noname': '{rows} 行 × {cols} 列',
+    'data-info-truncated': '(仅显示前 {n} 行)',
+    'settings-title': '图表设置',
+    's-skiprows': '跳过前 N 行',
+    's-delim': '分隔符',
+    's-xcol': 'X 轴列',
+    's-ycol': 'Y 轴列',
+    's-plottype': '图表类型',
+    's-title': '标题',
+    's-xrange': 'X 轴范围',
+    's-yrange': 'Y 轴范围',
+    's-xlabel': 'X 轴标签',
+    's-ylabel': 'Y 轴标签',
+    's-pointsize': '点大小',
+    's-color': '颜色',
+    's-grid': '显示网格线',
+    'scatter': '散点图',
+    'line': '折线图',
+    'scatter+line': '散点+连线',
+    'delim-auto': '自动检测',
+    'delim-comma': '逗号 ,',
+    'delim-tab': '制表符 \\t',
+    'delim-semicolon': '分号 ;',
+    'delim-pipe': '管道符 |',
+    'title-placeholder': '图表标题(可选)',
+    'label-placeholder': '自动取列名',
+    'range-placeholder': '自动',
+    'plot-empty-init': '拖入 CSV 文件后选择列绘制图表',
+    'plot-empty-select': '选择 X/Y 列后显示图表',
+    'plot-empty-nocol': '请选择 X 轴和 Y 轴列',
+    'plot-empty-nodata': '所选列有效数据不足(需要 ≥2 个数值点)',
+    'plot-empty-fewpoints': '有效数据点不足',
+    'col-prefix': '列 ',
+    'col-empty': '-',
+    'pointsize-suffix': 'px',
+  },
+  en: {
+    'lang-btn': '中',
+    'dz-title': 'Drop CSV file here',
+    'dz-hint': 'or click to select · .csv .tsv .txt supported',
+    'btn-reload': 'Reload',
+    'data-info': '{name} · {rows} rows × {cols} cols',
+    'data-info-noname': '{rows} rows × {cols} cols',
+    'data-info-truncated': '(showing first {n} rows)',
+    'settings-title': 'Chart Settings',
+    's-skiprows': 'Skip first N rows',
+    's-delim': 'Delimiter',
+    's-xcol': 'X Column',
+    's-ycol': 'Y Column',
+    's-plottype': 'Chart Type',
+    's-title': 'Title',
+    's-xrange': 'X Range',
+    's-yrange': 'Y Range',
+    's-xlabel': 'X Label',
+    's-ylabel': 'Y Label',
+    's-pointsize': 'Point Size',
+    's-color': 'Color',
+    's-grid': 'Show Grid',
+    'scatter': 'Scatter',
+    'line': 'Line',
+    'scatter+line': 'Scatter+Line',
+    'delim-auto': 'Auto Detect',
+    'delim-comma': 'Comma ,',
+    'delim-tab': 'Tab \\t',
+    'delim-semicolon': 'Semicolon ;',
+    'delim-pipe': 'Pipe |',
+    'title-placeholder': 'Chart title (optional)',
+    'label-placeholder': 'Use column name',
+    'range-placeholder': 'Auto',
+    'plot-empty-init': 'Drop a CSV file and select columns to plot',
+    'plot-empty-select': 'Select X/Y columns to view chart',
+    'plot-empty-nocol': 'Please select X and Y columns',
+    'plot-empty-nodata': 'Selected columns have insufficient data (need ≥2 numeric values)',
+    'plot-empty-fewpoints': 'Not enough valid data points',
+    'col-prefix': 'Col ',
+    'col-empty': '-',
+    'pointsize-suffix': 'px',
+  }
+};
+const t = key => LANG[currentLang][key] || key;
+
+/* ─── state ─── */
+let rawText = '';       // original file text (for re-parsing)
+let rawData = [];       // array of arrays (all rows, including header)
+let headers = [];       // first row
+let rows = [];          // data rows only
+let numCols = [];       // indices of numeric columns
+let colName = i => i < headers.length ? headers[i] : t('col-prefix') + i;
+let filename = '';
+
+/* ─── CSV parsing ─── */
+function parseCSV(text, delim) {
+  if (delim === 'auto') {
+    delim = autoDetectDelimiter(text);
+  }
+  const rows = [];
+  let i = 0, row = [], field = '', inQuote = false;
+  const len = text.length;
+  while (i < len) {
+    const ch = text[i];
+    if (inQuote) {
+      if (ch === '"') {
+        if (i + 1 < len && text[i+1] === '"') { field += '"'; i += 2; continue; }
+        inQuote = false; i++; continue;
+      }
+      field += ch; i++; continue;
+    }
+    if (ch === '"') { inQuote = true; i++; continue; }
+    if (ch === delim) { row.push(field); field = ''; i++; continue; }
+    if (ch === '\n') { row.push(field); field = ''; if (row.length > 1 || row[0] !== '') rows.push(row); row = []; i++; continue; }
+    if (ch === '\r') { i++; continue; }
+    field += ch; i++;
+  }
+  if (field || row.length) { row.push(field); rows.push(row); }
+  return rows;
+}
+
+function autoDetectDelimiter(text) {
+  const candidates = [',', '\t', ';', '|'];
+  const lines = text.split('\n').filter(l => l.trim().length > 0).slice(0, 10);
+  if (lines.length < 2) return ',';
+  let best = ',', bestScore = 0;
+  for (const d of candidates) {
+    let total = 0, consistent = 0;
+    let firstCount = 0;
+    for (let l = 0; l < lines.length; l++) {
+      const count = lines[l].split(d).length;
+      total += count;
+      if (l === 0) firstCount = count;
+      else if (count === firstCount) consistent++;
+    }
+    const avg = total / lines.length;
+    const score = avg > 1 ? consistent + avg * 0.5 : 0;
+    if (score > bestScore) {
+      bestScore = score;
+      best = d;
+    }
+  }
+  return best;
+}
+
+function loadCSV(text, fname) {
+  filename = fname || '';
+  rawText = text;
+  const delim = sDelim.value;
+  rawData = parseCSV(text, delim);
+  if (rawData.length < 1) { showEmpty(); return; }
+  applySkipRows();
+}
+
+function reparse() {
+  if (!rawText) return;
+  const delim = sDelim.value;
+  rawData = parseCSV(rawText, delim);
+  if (rawData.length < 1) { showEmpty(); return; }
+  applySkipRows();
+}
+
+function applySkipRows() {
+  if (!rawData || rawData.length === 0) { showEmpty(); return; }
+  const skip = Math.max(0, parseInt(sSkiprows.value) || 0);
+  if (skip >= rawData.length) {
+    showEmpty();
+    return;
+  }
+  headers = rawData[skip];
+  rows = rawData.slice(skip + 1);
+  detectNumericCols();
+  populateSelectors();
+  renderTable();
+  updateDataInfo();
+  setDefaultPlot();
+}
+
+function detectNumericCols() {
+  numCols = [];
+  if (rows.length === 0) return;
+  for (let c = 0; c < headers.length; c++) {
+    let allNum = true, hasVal = false;
+    for (let r = 0; r < rows.length && r < 100; r++) {
+      const v = rows[r][c];
+      if (v !== undefined && v !== null && v.trim() !== '') {
+        hasVal = true;
+        if (isNaN(parseFloat(v)) || !isFinite(v)) { allNum = false; break; }
+      }
+    }
+    if (allNum && hasVal) numCols.push(c);
+  }
+}
+
+/* ─── table render ─── */
+function renderTable() {
+  const maxDisplay = 5000;
+  const showRows = rows.slice(0, maxDisplay);
+  let cols = headers.length;
+
+  let thHtml = '<tr><th>#</th>';
+  for (let c = 0; c < cols; c++) {
+    const cn = headers[c] || t('col-prefix') + c;
+    thHtml += '<th>' + escHtml(cn) + '</th>';
+  }
+  thHtml += '</tr>';
+  thead.innerHTML = thHtml;
+
+  let html = '';
+  for (let r = 0; r < showRows.length; r++) {
+    html += '<tr><td>' + (r + 1) + '</td>';
+    for (let c = 0; c < cols; c++) {
+      html += '<td>' + escHtml(showRows[r][c] !== undefined ? showRows[r][c] : '') + '</td>';
+    }
+    html += '</tr>';
+  }
+  tbody.innerHTML = html;
+
+  tableWrapper.style.display = '';
+  dropzone.classList.add('has-data');
+  dataInfo.classList.add('show');
+
+  if (rows.length > maxDisplay) {
+    dataInfoText.textContent += t('data-info-truncated').replace('{n}', maxDisplay);
+  }
+}
+
+function updateDataInfo() {
+  const fmt = filename ? t('data-info') : t('data-info-noname');
+  dataInfoText.textContent = fmt.replace('{name}', filename || '').replace('{rows}', rows.length).replace('{cols}', headers.length);
+}
+
+function showEmpty() {
+  tableWrapper.style.display = 'none';
+  dropzone.classList.remove('has-data');
+  dataInfo.classList.remove('show');
+  thead.innerHTML = '';
+  tbody.innerHTML = '';
+  clearPlot();
+}
+
+/* ─── select option helpers (lang-aware) ─── */
+const PLOTTYPE_OPTS = [
+  { value: 'scatter', langKey: 'scatter' },
+  { value: 'line', langKey: 'line' },
+  { value: 'scatter+line', langKey: 'scatter+line' },
+];
+const DELIM_OPTS = [
+  { value: 'auto', langKey: 'delim-auto' },
+  { value: ',', langKey: 'delim-comma' },
+  { value: '\t', langKey: 'delim-tab' },
+  { value: ';', langKey: 'delim-semicolon' },
+  { value: '|', langKey: 'delim-pipe' },
+];
+
+function populatePlottypeOpts() {
+  const sel = document.getElementById('s-plottype');
+  const prev = sel.value;
+  sel.innerHTML = PLOTTYPE_OPTS.map(o => '<option value="' + o.value + '">' + t(o.langKey) + '</option>').join('');
+  if (sel.querySelector('option[value="' + prev + '"]')) sel.value = prev;
+}
+
+function populateDelimOpts() {
+  const sel = document.getElementById('s-delim');
+  const prev = sel.value;
+  sel.innerHTML = DELIM_OPTS.map(o => '<option value="' + o.value.replace('\t', '\\t') + '">' + t(o.langKey) + '</option>').join('');
+  if (sel.querySelector('option[value="' + prev.replace('\t', '\\t') + '"]')) sel.value = prev;
+}
+
+/* ─── apply language to UI ─── */
+function applyLang() {
+  // static data-i18n elements
+  document.querySelectorAll('[data-i18n]').forEach(el => {
+    const key = el.getAttribute('data-i18n');
+    if (key && LANG[currentLang][key] !== undefined) el.textContent = LANG[currentLang][key];
+  });
+  // placeholders
+  document.querySelectorAll('[data-i18n-placeholder]').forEach(el => {
+    const key = el.getAttribute('data-i18n-placeholder');
+    if (key && LANG[currentLang][key] !== undefined) el.placeholder = LANG[currentLang][key];
+  });
+  // select options
+  populatePlottypeOpts();
+  populateDelimOpts();
+  // lang toggle button itself
+  document.getElementById('lang-toggle').textContent = t('lang-btn');
+  // data info / plot empty / pointsize suffix
+  if (rows.length > 0) updateDataInfo();
+  if (rows.length === 0 && !plotEmpty.textContent.match(/plot-empty/)) {
+    plotEmpty.textContent = t('plot-empty-init');
+  }
+  sPointsizeVal.textContent = sPointsize.value;
+}
+
+/* ─── selectors ─── */
+function populateSelectors() {
+  const optsAll = headers.map((h, i) => {
+    const num = numCols.includes(i);
+    return { idx: i, name: h || t('col-prefix') + i, num };
+  });
+
+  const pop = (sel, onlyNum) => {
+    const prev = sel.value;
+    sel.innerHTML = '<option value="">' + t('col-empty') + '</option>';
+    optsAll.filter(o => !onlyNum || o.num).forEach(o => {
+      sel.innerHTML += '<option value="' + o.idx + '">' + escHtml(o.name) + '</option>';
+    });
+    if (prev && sel.querySelector('option[value="' + prev + '"]')) sel.value = prev;
+  };
+
+  pop(sXcol, false);
+  pop(sYcol, true);
+}
+
+function setDefaultPlot() {
+  if (numCols.length >= 2) {
+    sXcol.value = numCols[0];
+    sYcol.value = numCols[1];
+  } else if (numCols.length === 1) {
+    sXcol.value = numCols[0];
+    for (let i = 0; i < headers.length; i++) {
+      if (!numCols.includes(i)) { sYcol.value = i; break; }
+    }
+  }
+  autoLabels();
+  renderPlot();
+}
+
+function autoLabels() {
+  const xi = parseInt(sXcol.value);
+  const yi = parseInt(sYcol.value);
+  if (!isNaN(xi) && headers[xi]) sXlabel.placeholder = headers[xi];
+  if (!isNaN(yi) && headers[yi]) sYlabel.placeholder = headers[yi];
+}
+
+function resetState() {
+  rawText = ''; rawData = []; headers = []; rows = []; numCols = []; filename = '';
+  showEmpty();
+}
+
+/* ─── plotting ─── */
+function clearPlot() {
+  const ctx = canvas.getContext('2d');
+  ctx.clearRect(0, 0, canvas.width, canvas.height);
+  plotEmpty.style.display = '';
+}
+
+function getNumerics(idx) {
+  return rows.map(r => {
+    const v = parseFloat(r[idx]);
+    return isNaN(v) ? null : v;
+  }).filter(v => v !== null);
+}
+
+function renderPlot() {
+  const xi = parseInt(sXcol.value);
+  const yi = parseInt(sYcol.value);
+
+  plotEmpty.style.display = 'none';
+
+  if (isNaN(xi) || isNaN(yi) || !headers[xi] || !headers[yi]) {
+    plotEmpty.textContent = t('plot-empty-nocol');
+    plotEmpty.style.display = '';
+    clearPlot();
+    return;
+  }
+
+  const xvals = getNumerics(xi);
+  const yvals = getNumerics(yi);
+
+  if (xvals.length < 2 || yvals.length < 2) {
+    plotEmpty.textContent = t('plot-empty-nodata');
+    plotEmpty.style.display = '';
+    clearPlot();
+    return;
+  }
+
+  const pairs = [];
+  const minLen = Math.min(xvals.length, yvals.length);
+  for (let i = 0; i < minLen; i++) {
+    pairs.push([xvals[i], yvals[i]]);
+  }
+
+  if (pairs.length < 2) {
+    plotEmpty.textContent = t('plot-empty-fewpoints');
+    plotEmpty.style.display = '';
+    clearPlot();
+    return;
+  }
+
+  drawPlot(pairs, xi, yi);
+}
+
+function drawPlot(pairs, xi, yi) {
+  const rect = plotArea.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  canvas.width = rect.width * dpr;
+  canvas.height = rect.height * dpr;
+  canvas.style.width = rect.width + 'px';
+  canvas.style.height = rect.height + 'px';
+
+  const ctx = canvas.getContext('2d');
+  ctx.scale(dpr, dpr);
+
+  const W = rect.width, H = rect.height;
+
+  let xMin = pairs[0][0], xMax = pairs[0][0];
+  let yMin = pairs[0][1], yMax = pairs[0][1];
+  for (const [x, y] of pairs) {
+    if (x < xMin) xMin = x; if (x > xMax) xMax = x;
+    if (y < yMin) yMin = y; if (y > yMax) yMax = y;
+  }
+  const xPad = (xMax - xMin) * 0.05 || 1;
+  const yPad = (yMax - yMin) * 0.05 || 1;
+  xMin -= xPad; xMax += xPad;
+  yMin -= yPad; yMax += yPad;
+
+  const xm1 = parseFloat(sXmin.value);
+  const xm2 = parseFloat(sXmax.value);
+  const ym1 = parseFloat(sYmin.value);
+  const ym2 = parseFloat(sYmax.value);
+  if (!isNaN(xm1) && isFinite(xm1)) xMin = xm1;
+  if (!isNaN(xm2) && isFinite(xm2) && xm2 > xMin) xMax = xm2;
+  if (!isNaN(ym1) && isFinite(ym1)) yMin = ym1;
+  if (!isNaN(ym2) && isFinite(ym2) && ym2 > yMin) yMax = ym2;
+
+  const estPlotW = W - 30 - 16;
+  const estPlotH = H - 48 - 80;
+  const nXTicks = Math.max(3, Math.min(8, Math.round(estPlotW / 100)));
+  const nYTicks = Math.max(3, Math.min(8, Math.round(estPlotH / 80)));
+  const niceXTicks = niceTicks(xMin, xMax, nXTicks);
+  const niceYTicks = niceTicks(yMin, yMax, nYTicks);
+
+  ctx.font = "bold 28px 'Times New Roman', TimesNewRoman, Times, serif";
+  let maxYTickW = 0;
+  for (const v of niceYTicks) {
+    const w = ctx.measureText(formatNum(v)).width;
+    if (w > maxYTickW) maxYTickW = w;
+  }
+  const ylabel = sYlabel.value || sYlabel.placeholder || (headers[yi] || 'Y');
+  const YLABEL_FONT_SIZE = 33;
+  const LEFT_EDGE_PAD = 10;
+  const YLABEL_TO_TICK = 15;
+  const TICK_TO_AXIS = 10;
+  const marginLeft = Math.max(90, Math.ceil(LEFT_EDGE_PAD + YLABEL_FONT_SIZE + YLABEL_TO_TICK + maxYTickW + TICK_TO_AXIS));
+  const margin = {
+    top: 48,
+    right: 16,
+    bottom: 80,
+    left: marginLeft
+  };
+  const plotW = W - margin.left - margin.right;
+  const plotH = H - margin.top - margin.bottom;
+
+  if (plotW < 20 || plotH < 20) return;
+
+  ctx.clearRect(0, 0, W, H);
+
+  const xScale = v => margin.left + (v - xMin) / (xMax - xMin) * plotW;
+  const yScale = v => margin.top + plotH - (v - yMin) / (yMax - yMin) * plotH;
+
+  ctx.fillStyle = '#fff';
+  ctx.fillRect(0, 0, W, H);
+
+  if (sGrid.checked) {
+    ctx.save();
+    ctx.setLineDash([4, 3]);
+    ctx.strokeStyle = 'rgba(0,0,0,0.3)';
+    ctx.lineWidth = 0.7;
+    for (const v of niceXTicks) {
+      const x = xScale(v);
+      ctx.beginPath(); ctx.moveTo(x, margin.top); ctx.lineTo(x, margin.top + plotH); ctx.stroke();
+    }
+    for (const v of niceYTicks) {
+      const y = yScale(v);
+      ctx.beginPath(); ctx.moveTo(margin.left, y); ctx.lineTo(margin.left + plotW, y); ctx.stroke();
+    }
+    ctx.restore();
+  }
+
+  const color = sColor.value;
+  const pointSize = parseFloat(sPointsize.value);
+  const plotType = sPlottype.value;
+  const showLine = plotType === 'line' || plotType === 'scatter+line';
+  const showScatter = plotType === 'scatter' || plotType === 'scatter+line';
+
+  ctx.save();
+  ctx.beginPath();
+  ctx.rect(margin.left, margin.top, plotW, plotH);
+  ctx.clip();
+
+  if (showLine && pairs.length >= 2) {
+    ctx.strokeStyle = color;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    for (let i = 0; i < pairs.length; i++) {
+      const px = xScale(pairs[i][0]);
+      const py = yScale(pairs[i][1]);
+      if (i === 0) ctx.moveTo(px, py); else ctx.lineTo(px, py);
+    }
+    ctx.stroke();
+  }
+
+  if (showScatter) {
+    for (const [x, y] of pairs) {
+      const px = xScale(x), py = yScale(y);
+      ctx.fillStyle = color;
+      ctx.beginPath();
+      ctx.arc(px, py, pointSize, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  }
+
+  ctx.restore();
+
+  ctx.strokeStyle = '#000';
+  ctx.lineWidth = 1;
+  ctx.strokeRect(margin.left, margin.top, plotW, plotH);
+
+  const tickLen = 4;
+
+  ctx.fillStyle = '#000';
+  ctx.font = "bold 28px 'Times New Roman', TimesNewRoman, Times, serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  for (const v of niceXTicks) {
+    const x = xScale(v);
+    ctx.beginPath(); ctx.moveTo(x, margin.top + plotH); ctx.lineTo(x, margin.top + plotH - tickLen); ctx.stroke();
+    ctx.fillText(formatNum(v), x, margin.top + plotH + 8);
+  }
+
+  ctx.textAlign = 'right';
+  ctx.textBaseline = 'middle';
+  for (const v of niceYTicks) {
+    const y = yScale(v);
+    ctx.beginPath(); ctx.moveTo(margin.left, y); ctx.lineTo(margin.left + tickLen, y); ctx.stroke();
+    ctx.fillText(formatNum(v), margin.left - 10, y);
+  }
+
+  ctx.fillStyle = '#000';
+  ctx.font = "bold 33px 'Times New Roman', TimesNewRoman, Times, serif";
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'top';
+  const xlabel = sXlabel.value || sXlabel.placeholder || (headers[xi] || 'X');
+  ctx.fillText(xlabel, margin.left + plotW / 2, margin.top + plotH + 34);
+
+  ctx.save();
+  const ylabelCenterX = LEFT_EDGE_PAD + YLABEL_FONT_SIZE / 2;
+  ctx.translate(ylabelCenterX, margin.top + plotH / 2);
+  ctx.rotate(-Math.PI / 2);
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  ctx.fillText(ylabel, 0, 0);
+  ctx.restore();
+
+  const title = sTitle.value.trim();
+  if (title) {
+    ctx.fillStyle = '#000';
+    ctx.font = "bold 35px 'Times New Roman', TimesNewRoman, Times, serif";
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'top';
+    ctx.fillText(title, W / 2, 6);
+  }
+
+  canvas._plotData = { pairs, xScale, yScale, pointSize, color };
+}
+
+function niceTicks(min, max, n) {
+  n = Math.max(2, n || 5);
+  const range = max - min;
+  if (range <= 0 || !isFinite(range)) return [min, max];
+  const step = niceNum(range / (n - 1), true);
+  if (step <= 0) return [min, max];
+  const start = Math.ceil(min / step) * step;
+  const ticks = [];
+  for (let v = start; v <= max + step * 0.5; v += step) {
+    ticks.push(v);
+  }
+  return ticks;
+}
+
+function niceNum(range, round) {
+  const exp = Math.pow(10, Math.floor(Math.log10(range)));
+  const frac = range / exp;
+  let nice;
+  if (round) {
+    if (frac <= 1.5) nice = 1;
+    else if (frac <= 3) nice = 2;
+    else if (frac <= 7) nice = 5;
+    else nice = 10;
+  } else {
+    if (frac <= 1) nice = 1;
+    else if (frac <= 2) nice = 2;
+    else if (frac <= 5) nice = 5;
+    else nice = 10;
+  }
+  return nice * exp;
+}
+
+function formatNum(v) {
+  if (Number.isInteger(v)) return v.toString();
+  const s = v.toPrecision(4);
+  return parseFloat(s).toString();
+}
+
+/* ─── tooltip on canvas ─── */
+canvas.addEventListener('mousemove', function(e) {
+  const data = canvas._plotData;
+  if (!data || !data.pairs || data.pairs.length === 0) {
+    tooltip.style.display = 'none';
+    return;
+  }
+  const rect = canvas.getBoundingClientRect();
+  const mx = e.clientX - rect.left;
+  const my = e.clientY - rect.top;
+  const { pairs, xScale, yScale, pointSize } = data;
+
+  let minDist = 20;
+  let nearest = null;
+  for (let i = 0; i < pairs.length; i++) {
+    const [x, y] = pairs[i];
+    const px = xScale(x), py = yScale(y);
+    const dist = Math.hypot(mx - px, my - py);
+    if (dist < minDist) {
+      minDist = dist;
+      nearest = { idx: i, x, y, px, py };
+    }
+  }
+
+  if (nearest && (sPlottype.value === 'scatter' || sPlottype.value === 'scatter+line')) {
+    tooltip.style.display = '';
+    tooltip.textContent = '(' + formatNum(nearest.x) + ', ' + formatNum(nearest.y) + ')';
+    const tx = nearest.px + 12;
+    const ty = nearest.py - 20;
+    const tr = tooltip.getBoundingClientRect();
+    const pl = plotArea.getBoundingClientRect();
+    let left = tx, top = ty;
+    if (left + tr.width > pl.width) left = nearest.px - tr.width - 12;
+    if (top < 0) top = nearest.py + 12;
+    if (top + tr.height > pl.height) top = pl.height - tr.height - 4;
+    tooltip.style.left = left + 'px';
+    tooltip.style.top = top + 'px';
+  } else {
+    tooltip.style.display = 'none';
+  }
+});
+
+canvas.addEventListener('mouseleave', function() {
+  tooltip.style.display = 'none';
+});
+
+/* ─── drag & drop ─── */
+dropzone.addEventListener('click', function() {
+  const input = document.createElement('input');
+  input.type = 'file';
+  input.accept = '.csv,.tsv,.txt';
+  input.addEventListener('change', function(ev) {
+    const file = ev.target.files[0];
+    if (!file) return;
+    readFile(file);
+  });
+  input.click();
+});
+
+dropzone.addEventListener('dragover', function(e) {
+  e.preventDefault();
+  dropzone.classList.add('dragover');
+});
+dropzone.addEventListener('dragleave', function(e) {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+});
+dropzone.addEventListener('drop', function(e) {
+  e.preventDefault();
+  dropzone.classList.remove('dragover');
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  readFile(file);
+});
+
+document.addEventListener('dragover', function(e) {
+  if (e.target.closest('#left-panel')) return;
+  if (e.dataTransfer.types.includes('Files')) {
+    e.preventDefault();
+  }
+});
+document.addEventListener('drop', function(e) {
+  if (e.target.closest('#left-panel')) return;
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (!file) return;
+  readFile(file);
+});
+
+function readFile(file) {
+  const ext = file.name.split('.').pop().toLowerCase();
+  if (!['csv', 'tsv', 'txt'].includes(ext) && file.type !== 'text/csv' && file.type !== 'text/plain') {
+  }
+  const reader = new FileReader();
+  reader.onload = function(ev) {
+    const text = ev.target.result;
+    loadCSV(text, file.name);
+  };
+  reader.readAsText(file);
+}
+
+btnReload.addEventListener('click', function() {
+  resetState();
+});
+
+/* ─── settings change → re-plot ─── */
+function onSettingChange() {
+  if (rows.length === 0) return;
+  autoLabels();
+  renderPlot();
+}
+
+sXcol.addEventListener('change', onSettingChange);
+sYcol.addEventListener('change', onSettingChange);
+sPlottype.addEventListener('change', onSettingChange);
+sTitle.addEventListener('input', onSettingChange);
+sXlabel.addEventListener('input', onSettingChange);
+sYlabel.addEventListener('input', onSettingChange);
+sPointsize.addEventListener('input', function() {
+  sPointsizeVal.textContent = this.value;
+  if (rows.length > 0) renderPlot();
+});
+sColor.addEventListener('input', function() {
+  if (rows.length > 0) renderPlot();
+});
+sGrid.addEventListener('change', function() {
+  if (rows.length > 0) renderPlot();
+});
+sSkiprows.addEventListener('change', function() {
+  if (rawData.length > 0) applySkipRows();
+});
+sDelim.addEventListener('change', function() {
+  if (rawText) reparse();
+});
+sXmin.addEventListener('input', function() {
+  if (rows.length > 0) renderPlot();
+});
+sXmax.addEventListener('input', function() {
+  if (rows.length > 0) renderPlot();
+});
+sYmin.addEventListener('input', function() {
+  if (rows.length > 0) renderPlot();
+});
+sYmax.addEventListener('input', function() {
+  if (rows.length > 0) renderPlot();
+});
+
+/* ─── lang toggle ─── */
+document.getElementById('lang-toggle').addEventListener('click', function() {
+  currentLang = currentLang === 'zh' ? 'en' : 'zh';
+  applyLang();
+  if (rows.length > 0) {
+    autoLabels();
+    renderPlot();
+  }
+});
+
+/* ─── drag to resize panels ─── */
+function initPanelWidths() {
+  var app = document.getElementById('app');
+  var w = app.getBoundingClientRect().width;
+  var left = document.getElementById('left-panel');
+  var right = document.getElementById('right-panel');
+  if (!left.style.width || left.style.width === 'auto') {
+    left.style.width = Math.round(w * 0.32) + 'px';
+  }
+  if (!right.style.width || right.style.width === 'auto') {
+    right.style.width = '260px';
+  }
+}
+
+var dragTarget = null, dragSide = '', startX = 0, startLeft = 0, startRight = 0, startCenter = 0;
+
+document.addEventListener('mousedown', function(e) {
+  var div = e.target.closest('.divider');
+  if (!div) return;
+  dragTarget = div;
+  dragSide = div.getAttribute('data-side');
+  div.classList.add('active');
+  startX = e.clientX;
+  var app = document.getElementById('app');
+  var left = document.getElementById('left-panel');
+  var right = document.getElementById('right-panel');
+  var center = document.getElementById('center-panel');
+  var ar = app.getBoundingClientRect();
+  var lr = left.getBoundingClientRect();
+  var rr = right.getBoundingClientRect();
+  var divW = 5;
+  startLeft = lr.width;
+  startRight = rr.width;
+  e.preventDefault();
+});
+
+document.addEventListener('mousemove', function(e) {
+  if (!dragTarget) return;
+  var dx = e.clientX - startX;
+  var app = document.getElementById('app');
+  var left = document.getElementById('left-panel');
+  var right = document.getElementById('right-panel');
+  var aw = app.getBoundingClientRect().width;
+  if (dragSide === 'left') {
+    var newLeft = Math.max(240, Math.min(aw * 0.55, startLeft + dx));
+    left.style.width = newLeft + 'px';
+  } else {
+    var newRight = Math.max(200, Math.min(aw * 0.4, startRight - dx));
+    right.style.width = newRight + 'px';
+  }
+});
+
+document.addEventListener('mouseup', function() {
+  if (!dragTarget) return;
+  dragTarget.classList.remove('active');
+  dragTarget = null;
+  if (rows.length > 0) setTimeout(renderPlot, 0);
+});
+
+/* ─── resize ─── */
+let resizeTimer;
+window.addEventListener('resize', function() {
+  clearTimeout(resizeTimer);
+  resizeTimer = setTimeout(function() {
+    if (rows.length > 0) renderPlot();
+  }, 150);
+});
+
+if (window.ResizeObserver) {
+  new ResizeObserver(function() {
+    if (rows.length > 0) renderPlot();
+  }).observe(plotArea);
+}
+
+/* ─── helpers ─── */
+function escHtml(s) {
+  if (s === null || s === undefined) return '';
+  return String(s).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;');
+}
+
+/* ─── initial state ─── */
+initPanelWidths();
+showEmpty();
+plotEmpty.textContent = t('plot-empty-init');
+applyLang();
+
+})();
+</script>
+</body>
+</html>
